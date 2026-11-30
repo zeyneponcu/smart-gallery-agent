@@ -255,3 +255,94 @@ def test_scan_continues_after_corrupt_image(db_connection, photo_folder):
     assert len(results["errors"]) == 1
     assert "corrupt.jpg" in results["errors"][0]["file"]
     assert count == 1
+
+
+def test_scan_updates_changed_image_preserves_user_tags(
+    db_connection,
+    photo_folder
+):
+    """Fotoğraf değiştiğinde AI etiketleri silinir, kullanıcı etiketleri korunur."""
+
+    from PIL import Image
+
+    image_path = photo_folder / "changed_photo.jpg"
+
+    # İlk fotoğrafı oluştur ve galeriye kaydet
+    Image.new("RGB", (200, 100), color="red").save(image_path)
+
+    scan_directory(db_connection, photo_folder)
+
+    image = repository.get_image_by_path(
+        db_connection,
+        str(image_path.resolve())
+    )
+
+    image_id = image["id"]
+
+    # Analiz ve OCR kayıtları oluştur
+    repository.save_image_analysis(
+        db_connection,
+        image_id,
+        description="İlk analiz",
+        category_code="nature"
+    )
+
+    repository.save_ocr_result(
+        db_connection,
+        image_id,
+        extracted_text="Örnek metin"
+    )
+
+    # AI ve kullanıcı etiketleri oluştur
+    ai_tag = repository.add_tag(
+        db_connection,
+        "ai-etiketi",
+        "object"
+    )
+
+    user_tag = repository.add_tag(
+        db_connection,
+        "benim-etiketim",
+        "general"
+    )
+
+    repository.add_tag_to_image(
+        db_connection,
+        image_id,
+        ai_tag,
+        source="ai"
+    )
+
+    repository.add_tag_to_image(
+        db_connection,
+        image_id,
+        user_tag,
+        source="user"
+    )
+
+    # Fotoğrafı değiştir
+    Image.new("RGB", (400, 300), color="blue").save(image_path)
+
+    # Yeniden tara
+    result = scan_directory(db_connection, photo_folder)
+
+    assert result["updated"] == 1
+
+    # Eski analiz ve OCR silinmiş olmalı
+    assert repository.get_image_analysis(db_connection, image_id) is None
+    assert repository.get_ocr_result(db_connection, image_id) is None
+
+    # Kullanıcı etiketi korunmalı, AI etiketi silinmeli
+    tags = repository.get_image_tags(
+        db_connection,
+        image_id
+    )
+
+    tag_sources = {
+        (row["name"], row["source"])
+        for row in tags
+    }
+
+    assert ("ai-etiketi", "ai") not in tag_sources
+    assert ("benim-etiketim", "user") in tag_sources
+
