@@ -157,6 +157,125 @@ def get_all_images(connection: sqlite3.Connection):
     ).fetchall()
 
 
+def get_images_page(
+    connection: sqlite3.Connection,
+    limit: int = 50,
+    offset: int = 0
+):
+    """Fotoğrafları sayfalı olarak, en yeni kayıt önce gelecek şekilde getirir."""
+
+    return connection.execute(
+        """
+        SELECT *
+        FROM images
+        ORDER BY id DESC
+        LIMIT ? OFFSET ?
+        """,
+        (limit, offset)
+    ).fetchall()
+
+
+def search_images(
+    connection: sqlite3.Connection,
+    filters: dict,
+    limit: int = 50,
+    offset: int = 0
+):
+    """
+    Doğrulanmış filtrelere göre fotoğrafları arar.
+
+    - Kategori: Belirtilmişse tam eşleşme.
+    - Etiketler: En az birinin eşleşmesi yeterlidir (OR).
+    - Tarihler: captured_at alanına uygulanır.
+    - AI ve kullanıcı etiketleri birlikte aranır.
+    """
+
+    conditions = []
+    parameters = []
+
+    category = filters.get("category")
+    tags = filters.get("tags", [])
+    date_from = filters.get("date_from")
+    date_to = filters.get("date_to")
+
+    # Kategori filtresi
+    if category:
+        conditions.append("categories.code = ?")
+        parameters.append(category)
+
+    # Etiket filtresi: Etiketlerden herhangi biri eşleşebilir.
+    if tags:
+        placeholders = ", ".join("?" for _ in tags)
+
+        conditions.append(
+            f"""
+            EXISTS (
+                SELECT 1
+                FROM image_tags
+                INNER JOIN tags
+                    ON image_tags.tag_id = tags.id
+                WHERE image_tags.image_id = images.id
+                AND LOWER(TRIM(tags.name)) IN ({placeholders})
+            )
+            """
+        )
+
+        parameters.extend(tags)
+
+    # Başlangıç tarihi
+    if date_from:
+        conditions.append(
+            "date(images.captured_at) >= date(?)"
+        )
+        parameters.append(date_from)
+
+    # Bitiş tarihi
+    if date_to:
+        conditions.append(
+            "date(images.captured_at) <= date(?)"
+        )
+        parameters.append(date_to)
+
+    # Temel sorgu
+    query = """
+        SELECT images.*
+        FROM images
+        LEFT JOIN image_analysis
+            ON images.id = image_analysis.image_id
+        LEFT JOIN categories
+            ON image_analysis.category_id = categories.id
+    """
+
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
+
+    query += """
+        ORDER BY images.id DESC
+        LIMIT ? OFFSET ?
+    """
+
+    parameters.extend([limit, offset])
+
+    return connection.execute(
+        query,
+        parameters
+    ).fetchall()
+
+
+def get_recent_images(connection: sqlite3.Connection, limit: int = 6):
+    """Veritabanına en son eklenen fotoğrafları getirir."""
+
+    return connection.execute(
+        """
+        SELECT *
+        FROM images
+        ORDER BY id DESC
+        LIMIT ?
+        """,
+        (limit,)
+    ).fetchall()
+
+
 def update_image_path(
     connection: sqlite3.Connection,
     image_id: int,
@@ -476,3 +595,142 @@ def get_image_tags(
         """,
         (image_id,)
     ).fetchall()
+
+
+def get_image_count(connection: sqlite3.Connection) -> int:
+    """Veritabanındaki toplam fotoğraf sayısını getirir."""
+
+    row = connection.execute(
+        "SELECT COUNT(*) AS total FROM images"
+    ).fetchone()
+
+    return row["total"]
+
+
+def get_analyzed_image_count(connection: sqlite3.Connection) -> int:
+    """Yapay zekâ analizi tamamlanmış fotoğraf sayısını getirir."""
+
+    row = connection.execute(
+        "SELECT COUNT(*) AS total FROM image_analysis"
+    ).fetchone()
+
+    return row["total"]
+
+
+# --------------------------------------------------
+# IMAGE DELETION OPERATIONS
+# --------------------------------------------------
+
+def delete_image(
+    connection: sqlite3.Connection,
+    image_id: int
+) -> bool:
+    """
+    Tek bir fotoğrafın veritabanı kaydını siler.
+
+    İlişkili analiz, OCR ve etiket bağlantıları
+    foreign key CASCADE sayesinde otomatik silinir.
+
+    Orijinal fotoğraf dosyasına dokunulmaz.
+
+    Fotoğraf bulunamazsa False döndürür.
+    """
+
+    if isinstance(image_id, bool) or not isinstance(image_id, int) or image_id <= 0:
+        raise ValueError("Geçerli bir fotoğraf ID'si verilmelidir.")
+
+    with connection:
+        cursor = connection.execute(
+            "DELETE FROM images WHERE id = ?",
+            (image_id,)
+        )
+
+    return cursor.rowcount > 0
+
+
+def delete_images(
+    connection: sqlite3.Connection,
+    image_ids: list[int]
+) -> int:
+    """
+    Birden fazla fotoğrafın veritabanı kayıtlarını siler.
+
+    ID listesindeki tekrarlar ayıklanır.
+    Listede bulunmayan bir fotoğraf ID'si varsa
+    hiçbir kayıt silinmeden ValueError oluşturulur.
+
+    Orijinal fotoğraf dosyalarına dokunulmaz.
+
+    Silinen fotoğraf sayısını döndürür.
+    """
+
+    if not isinstance(image_ids, list):
+        raise ValueError("Fotoğraf ID'leri liste olarak verilmelidir.")
+
+    if not image_ids:
+        return 0
+
+    for image_id in image_ids:
+        if (
+            isinstance(image_id, bool)
+            or not isinstance(image_id, int)
+            or image_id <= 0
+        ):
+            raise ValueError("Listedeki tüm fotoğraf ID'leri pozitif tam sayı olmalıdır.")
+
+    # Tekrarlanan ID'leri kaldır.
+    unique_ids = list(dict.fromkeys(image_ids))
+
+    placeholders = ", ".join("?" for _ in unique_ids)
+
+    with connection:
+        rows = connection.execute(
+            f"""
+            SELECT id
+            FROM images
+            WHERE id IN ({placeholders})
+            """,
+            unique_ids
+        ).fetchall()
+
+        existing_ids = {row["id"] for row in rows}
+
+        missing_ids = set(unique_ids) - existing_ids
+
+        if missing_ids:
+            raise ValueError(
+                f"Veritabanında bulunamayan fotoğraf ID'leri: {sorted(missing_ids)}"
+            )
+
+        connection.execute(
+            f"""
+            DELETE FROM images
+            WHERE id IN ({placeholders})
+            """,
+            unique_ids
+        )
+
+    return len(unique_ids)
+
+
+def delete_all_images(
+    connection: sqlite3.Connection
+) -> int:
+    """
+    Galerideki bütün fotoğraf kayıtlarını siler.
+
+    İlişkili analiz, OCR ve etiket bağlantıları
+    otomatik temizlenir.
+
+    Tags ve categories tabloları korunur.
+    Orijinal fotoğraf dosyalarına dokunulmaz.
+
+    Silinen fotoğraf sayısını döndürür.
+    """
+
+    with connection:
+        cursor = connection.execute(
+            "DELETE FROM images"
+        )
+
+    return cursor.rowcount

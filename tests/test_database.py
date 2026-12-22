@@ -1,25 +1,5 @@
-
-import sqlite3
 import pytest
-
-from gallery_agent.database.models import create_tables
 from gallery_agent.database import repository
-
-
-@pytest.fixture
-def db_connection():
-    """Her test için bağımsız ve geçici veritabanı oluşturur."""
-
-    connection = sqlite3.connect(":memory:")
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-
-    create_tables(connection)
-
-    yield connection
-
-    connection.close()
-
 
 def test_tables_are_created(db_connection):
     """Beş temel tablonun oluşturulduğunu kontrol eder."""
@@ -154,20 +134,42 @@ def test_add_tag_to_image(db_connection):
     assert tags[0]["name"] == "sahil"
 
 
-def test_delete_image_cascades_related_records(db_connection):
-    """Fotoğraf silindiğinde ilişkili kayıtların da silindiğini kontrol eder."""
+def test_delete_image_cascades_related_records(db_connection, tmp_path):
+    """Fotoğraf silindiğinde ilişkili kayıtların temizlendiğini,
+    ortak kayıtların ve orijinal dosyanın korunduğunu kontrol eder."""
+
+    image_path = tmp_path / "photo.jpg"
+    image_path.write_bytes(b"test image")
 
     image_id = repository.add_image(
         db_connection,
-        file_path="C:/test/photo.jpg",
+        file_path=str(image_path),
         file_name="photo.jpg",
-        file_size=500000
+        file_size=image_path.stat().st_size
     )
 
+    # Analiz kaydı oluştur.
+    repository.save_image_analysis(
+        db_connection,
+        image_id,
+        description="Test fotoğrafı",
+        category_code="nature"
+    )
+
+    # OCR kaydı oluştur.
+    repository.save_ocr_result(
+        db_connection,
+        image_id,
+        extracted_text="Test metni",
+        language="tr",
+        engine_name="EasyOCR"
+    )
+
+    # Etiket oluştur ve fotoğrafa bağla.
     tag_id = repository.add_tag(
         db_connection,
-        "tatil",
-        "activity"
+        "test-etiketi",
+        "general"
     )
 
     repository.add_tag_to_image(
@@ -176,25 +178,167 @@ def test_delete_image_cascades_related_records(db_connection):
         tag_id
     )
 
-    db_connection.execute(
-        "DELETE FROM images WHERE id = ?",
-        (image_id,)
+    category_count_before = len(
+        repository.get_all_categories(db_connection)
     )
 
-    db_connection.commit()
-
-    remaining_tags = repository.get_image_tags(
+    # Repository fonksiyonuyla fotoğrafı sil.
+    result = repository.delete_image(
         db_connection,
         image_id
     )
 
-    remaining_image = repository.get_image_by_id(
+    # Fotoğraf ve ilişkili kayıtlar silinmiş olmalı.
+    assert result is True
+    assert repository.get_image_by_id(db_connection, image_id) is None
+    assert repository.get_image_analysis(db_connection, image_id) is None
+    assert repository.get_ocr_result(db_connection, image_id) is None
+    assert repository.get_image_tags(db_connection, image_id) == []
+
+    # Ortak etiket ve kategoriler korunmalı.
+    remaining_tag = db_connection.execute(
+        "SELECT id FROM tags WHERE id = ?",
+        (tag_id,)
+    ).fetchone()
+
+    assert remaining_tag is not None
+    assert len(repository.get_all_categories(db_connection)) == category_count_before
+
+    # Orijinal dosya korunmalı.
+    assert image_path.exists()
+
+
+
+def test_delete_image_returns_false_for_missing_id(db_connection):
+    """Olmayan fotoğraf ID'sinde silme yapılmadığını kontrol eder."""
+
+    result = repository.delete_image(
         db_connection,
-        image_id
+        999999
     )
 
-    assert remaining_image is None
-    assert len(remaining_tags) == 0
+    assert result is False
+
+
+def test_delete_images_validates_all_ids_before_deleting(db_connection):
+    """Toplu silmede geçersiz ID varsa hiçbir kaydın silinmediğini kontrol eder."""
+
+    first_id = repository.add_image(
+        db_connection,
+        file_path="C:/test/first.jpg",
+        file_name="first.jpg",
+        file_size=100000
+    )
+
+    second_id = repository.add_image(
+        db_connection,
+        file_path="C:/test/second.jpg",
+        file_name="second.jpg",
+        file_size=200000
+    )
+
+    # Geçersiz ID nedeniyle işlem tamamen iptal edilmeli.
+    with pytest.raises(ValueError):
+        repository.delete_images(
+            db_connection,
+            [first_id, second_id, 999999]
+        )
+
+    assert repository.get_image_by_id(db_connection, first_id) is not None
+    assert repository.get_image_by_id(db_connection, second_id) is not None
+
+    # Geçerli ID'lerle toplu silme yapılmalı.
+    deleted_count = repository.delete_images(
+        db_connection,
+        [first_id, second_id, first_id]
+    )
+
+    assert deleted_count == 2
+    assert repository.get_image_count(db_connection) == 0
+
+
+def test_delete_all_images_preserves_shared_data_and_files(db_connection, tmp_path):
+    """Tüm galeri silindiğinde ortak verilerin ve orijinal dosyaların
+    korunduğunu kontrol eder."""
+
+    first_path = tmp_path / "first.jpg"
+    second_path = tmp_path / "second.jpg"
+
+    first_path.write_bytes(b"first image")
+    second_path.write_bytes(b"second image")
+
+    first_id = repository.add_image(
+        db_connection,
+        file_path=str(first_path),
+        file_name="first.jpg",
+        file_size=first_path.stat().st_size
+    )
+
+    second_id = repository.add_image(
+        db_connection,
+        file_path=str(second_path),
+        file_name="second.jpg",
+        file_size=second_path.stat().st_size
+    )
+
+    # Analiz ve OCR kayıtları oluştur.
+    repository.save_image_analysis(
+        db_connection,
+        first_id,
+        description="Birinci fotoğraf",
+        category_code="nature"
+    )
+
+    repository.save_ocr_result(
+        db_connection,
+        second_id,
+        extracted_text="İkinci fotoğraf metni",
+        language="tr",
+        engine_name="EasyOCR"
+    )
+
+    # Ortak etiket oluştur.
+    tag_id = repository.add_tag(
+        db_connection,
+        "ortak-etiket",
+        "general"
+    )
+
+    category_count_before = len(
+        repository.get_all_categories(db_connection)
+    )
+
+    # Tüm galeriyi temizle.
+    deleted_count = repository.delete_all_images(db_connection)
+
+    assert deleted_count == 2
+
+    # Fotoğraf ve ilişkili kayıtlar temizlenmiş olmalı.
+    assert repository.get_image_count(db_connection) == 0
+    assert repository.get_analyzed_image_count(db_connection) == 0
+
+    assert repository.get_image_analysis(db_connection, first_id) is None
+    assert repository.get_ocr_result(db_connection, second_id) is None
+
+    assert db_connection.execute(
+        "SELECT COUNT(*) FROM image_tags"
+    ).fetchone()[0] == 0
+
+    assert db_connection.execute(
+        "SELECT COUNT(*) FROM ocr_results"
+    ).fetchone()[0] == 0
+
+    # Ortak etiket ve kategoriler korunmalı.
+    assert db_connection.execute(
+        "SELECT id FROM tags WHERE id = ?",
+        (tag_id,)
+    ).fetchone() is not None
+
+    assert len(repository.get_all_categories(db_connection)) == category_count_before
+
+    # Orijinal dosyalar korunmalı.
+    assert first_path.exists()
+    assert second_path.exists()
 
 
 def test_categories_are_created(db_connection):

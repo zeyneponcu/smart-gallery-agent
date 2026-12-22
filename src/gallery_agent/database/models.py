@@ -12,7 +12,7 @@ DEFAULT_CATEGORIES = [
     ("documents", "Belgeler ve Ders Notları"),
     ("animals", "Hayvanlar"),
     ("objects", "Nesneler"),
-    ("events", "Etkinlikler"),
+    ("selfie", "Ön Çekim"),
     ("screenshots", "Ekran Görüntüleri"),
     ("other", "Diğer"),
 ]
