@@ -45,9 +45,12 @@ class QueryInterpreter:
             "format": "json",
             "think": False,
             "options": {
-            "temperature": 0.1,
-            "num_ctx": self.num_ctx,
-            "num_predict": 128,
+            "temperature": 0.6,
+            "top_p": 0.95,
+            "top_k": 20,
+            "repeat_penalty": 1.0,
+            "num_ctx": 2048,
+            "num_predict": 1024,
         },
         }
 

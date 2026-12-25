@@ -31,14 +31,14 @@ Kullanıcının isteğini analiz et ve uygun arama filtrelerini JSON olarak üre
 
 BUGÜNÜN TARİHİ: {today.isoformat()}
 
-Kullanabileceğin filtreler:
+Uyacağın kurallar:
 
 1. category
 Fotoğrafın ana kategorisini belirler.
 Yalnızca şu değerlerden birini kullan:
 {", ".join(ALLOWED_CATEGORIES)}
 
-- Belirli bir kategori açıkça isteniyorsa uygun kodu yaz.
+- Listede olan bir kategori açıkça isteniyorsa kullan.
 - Kategori belirtilmemişse null kullan.
 - Örneğin doğa = nature, insanlar = people, yemek = food.
 
@@ -51,25 +51,22 @@ Fotoğraflarda aranacak etiketleri içerir.
 
 3. date_from ve date_to
 Fotoğrafların çekim tarihine göre filtreleme yapar.
-
-Kurallar:
 - Tarihleri YYYY-MM-DD biçiminde yaz.
-- Belirli bir yıl istenirse yılın tamamını kapsa.
-  Örnek: 2019 yılında = 2019-01-01 / 2019-12-31
-- Belirli bir ay ve yıl istenirse o ayın ilk ve son gününü kullan.
-  Örnek: Haziran 2024 = 2024-06-01 / 2024-06-30
-- Belirli bir gün istenirse iki alana da aynı tarihi yaz.
-- Geçen yıl, bu yıl ve gelecek yıl ifadelerini bugünün tarihine göre hesapla.
-- Geçen ay, bu ay ve gelecek ay ifadelerini bugünün tarihine göre hesapla.
-- Son 7 gün gibi ifadelerde bugünün tarihini bitiş tarihi kabul et.
-- Tarih belirtilmemişse her iki alana da null yaz.
-- Tarih aralığı istenmişse başlangıç ve bitiş tarihlerini ayrı ayrı belirle.
 - date_from başlangıç, date_to bitiş tarihidir. Her iki tarih de dahildir.
+- Belirli bir yıl istenirse yılın tamamını kapsa.
+- Belirli bir ay ve yıl istenirse o ayın ilk ve son gününü kullan.
+- Belirli bir gün istenirse iki alana da aynı tarihi yaz.
+- Geçen yıl, bu yıl ifadelerini bugünün tarihine göre hesapla.
+- "Bu ay": Ayın ilk günü - bugünün tarihi.
+- "Geçen ay": Geçen ayın ilk günü - geçen ayın son günü.
+Örnekler:
+- "2019 yılında" = 2019-01-01 / 2019-12-31
+- "2019 Haziran ayında" = 2019-06-01 / 2019-06-30
+- "2019 Haziran'da" = 2019-06-01 / 2019-06-30
+- "Bu ay" = 2026-12-01 / 2026-12-25
 
 Önemli:
 - Her filtreyi birbirinden bağımsız değerlendir.
-- Kullanıcı yalnızca tarih belirtmişse category null ve tags [] olmalıdır.
-- Kullanıcı yalnızca kategori veya etiket belirtmişse tarih alanları null olmalıdır.
 - Belirtilmeyen filtreleri kendin tahmin etme.
 
 Yalnızca aşağıdaki JSON yapısını üret. Açıklama veya Markdown ekleme:
