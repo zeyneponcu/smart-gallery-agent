@@ -3,101 +3,8 @@ import streamlit as st
 
 from gallery_agent.database.connection import get_connection
 from gallery_agent.database import repository
-from gallery_agent.analysis.image_analyzer import analyze_image
 from gallery_agent.file_manager import deletion_service
 
-
-def get_analysis_targets(only_unanalyzed=True):
-    """Analiz edilecek fotoğrafları veritabanından getirir."""
-
-    connection = get_connection()
-
-    try:
-        if only_unanalyzed:
-            return connection.execute(
-                """
-                SELECT images.*
-                FROM images
-                LEFT JOIN image_analysis
-                    ON images.id = image_analysis.image_id
-                WHERE image_analysis.image_id IS NULL
-                ORDER BY images.id
-                """
-            ).fetchall()
-
-        return repository.get_all_images(connection)
-
-    finally:
-        connection.close()
-
-
-def run_image_analysis(images):
-    """Seçilen fotoğrafları sırayla analiz eder."""
-
-    total = len(images)
-
-    if total == 0:
-        st.info("Analiz edilecek fotoğraf bulunamadı.")
-        return
-
-    progress_bar = st.progress(0)
-    status_text = st.empty()
-
-    success_count = 0
-    error_count = 0
-    errors = []
-
-    connection = get_connection()
-
-    try:
-        for index, image in enumerate(images, start=1):
-            image = dict(image)
-
-            status_text.write(
-                f"Analiz ediliyor ({index}/{total}): "
-                f"{image['file_name']}"
-            )
-
-            try:
-                analyze_image(
-                    connection=connection,
-                    image_id=image["id"],
-                    image_path=image["file_path"]
-                )
-
-                connection.commit()
-                success_count += 1
-
-            except Exception as error:
-                connection.rollback()
-                error_count += 1
-
-                errors.append({
-                    "file_name": image["file_name"],
-                    "error": str(error)
-                })
-
-            progress_bar.progress(index / total)
-
-    finally:
-        connection.close()
-
-    status_text.empty()
-
-    st.success(
-        f"Analiz işlemi tamamlandı. "
-        f"Başarılı: {success_count} | "
-        f"Başarısız: {error_count}"
-    )
-
-    if errors:
-        with st.expander("Analiz hatalarını görüntüle"):
-            for item in errors:
-                st.error(
-                    f"{item['file_name']}: {item['error']}"
-                )
-
-    st.rerun()
 
 
 def get_gallery_images():
@@ -324,47 +231,7 @@ def render_operations():
     with col3:
         st.metric("Analiz edilmeyen", unanalyzed_images)
 
-    st.divider()
-
-    analysis_scope = st.radio(
-        "Analiz kapsamı",
-        options=[
-            "Yalnızca analiz edilmemiş fotoğraflar",
-            "Tüm galeriyi yeniden analiz et"
-        ],
-        index=0
-    )
-
-    only_unanalyzed = (
-        analysis_scope == "Yalnızca analiz edilmemiş fotoğraflar"
-    )
-
-    target_count = (
-        unanalyzed_images if only_unanalyzed else total_images
-    )
-
-    st.info(
-        f"Bu işlemde {target_count} fotoğraf analiz edilecek."
-    )
-
-    if not only_unanalyzed:
-        st.warning(
-            "Mevcut yapay zekâ analizleri yenilenecek. "
-            "Kullanıcı tarafından eklenen etiketler korunacaktır."
-        )
-
-    if st.button(
-        "Analizi başlat",
-        type="primary",
-        width="stretch",
-        disabled=target_count == 0
-    ):
-        images = get_analysis_targets(
-            only_unanalyzed=only_unanalyzed
-        )
-
-        run_image_analysis(images)
-
+    
     st.divider()
 
     render_deletion_section()

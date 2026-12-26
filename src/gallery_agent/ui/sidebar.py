@@ -6,8 +6,6 @@ PAGES = {
     "Anasayfa": ":material/home:",
     "Galeri": ":material/photo_library:",
     "Albümler": ":material/collections_bookmark:",
-    "İşlemler": ":material/drive_file_move:",
-    "Ayarlar": ":material/settings:",
 }
 
 
@@ -16,16 +14,17 @@ def render_sidebar():
     if "current_page" not in st.session_state:
         st.session_state.current_page = "Anasayfa"
 
-    if "global_search" not in st.session_state:
-        st.session_state.global_search = ""
+    # Önceki oturumdan kalan geçersiz sayfa seçimini düzelt.
+    if st.session_state.current_page not in PAGES:
+        st.session_state.current_page = "Anasayfa"
 
     with st.sidebar:
 
         # Logo ve uygulama adı
         st.html("""
-            <div style="padding: 12px 4px 24px 4px;">
+            <div style="padding: 14px 4px 26px 4px;">
                 <div style="
-                    font-size:20px;
+                    font-size:23px;
                     font-weight:750;
                     color:#FFFFFF;
                     letter-spacing:-0.5px;
@@ -34,34 +33,36 @@ def render_sidebar():
                 </div>
 
                 <div style="
-                    font-size:12px;
+                    font-size:13px;
                     color:#AAB9CC;
-                    margin-top:4px;
+                    margin-top:5px;
                 ">
                     Yönetim Ajanı
                 </div>
             </div>
         """)
 
-        # Genel arama
-        st.text_input(
-            "Genel arama",
-            placeholder="Fotoğraflarında ara...",
-            key="global_search",
-            label_visibility="collapsed"
-        )
-
         # Menü başlığı
         st.html("""
             <div style="
                 color:#AAB9CC;
-                font-size:10px;
+                font-size:11px;
                 font-weight:700;
                 letter-spacing:1.2px;
-                margin:26px 0 10px 8px;
+                margin:18px 0 12px 8px;
             ">
                 MENÜ
             </div>
+        """)
+
+        # Menü butonlarının görünümü
+        st.html("""
+            <style>
+                section[data-testid="stSidebar"] button {
+                    font-size: 16px;
+                    min-height: 46px;
+                }
+            </style>
         """)
 
         # Sayfa menüsü
@@ -75,7 +76,7 @@ def render_sidebar():
                 page_name,
                 key=f"nav_{page_name}",
                 icon=page_icon,
-                width='stretch',
+                width="stretch",
                 type="primary" if is_active else "secondary"
             ):
                 st.session_state.current_page = page_name
@@ -96,7 +97,4 @@ def render_sidebar():
             key="dark_mode"
         )
 
-    return (
-        st.session_state.current_page,
-        st.session_state.global_search
-    )
+    return st.session_state.current_page

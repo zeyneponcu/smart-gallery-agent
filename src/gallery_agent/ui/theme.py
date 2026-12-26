@@ -207,13 +207,36 @@ def apply_theme():
             font-weight: 650 !important;
         }}
 
+        
         /* Ana içerik metinleri */
-
         .main p,
-        .main label {{
-            color: {colors["text"]};
+        .main label,
+        .main [data-testid="stMarkdownContainer"] p,
+        .main [data-testid="stCaptionContainer"],
+        .main [data-testid="stCaptionContainer"] p {{
+            color: {colors["text"]} !important;
         }}
 
+        /* İkincil açıklama metinleri */
+        .main [data-testid="stCaptionContainer"] {{
+            color: {colors["secondary"]} !important;
+        }}
+
+
+        /* --------------------------------
+        FORM VE GİRİŞ ALANI ETİKETLERİ
+        -------------------------------- */
+
+        .main [data-testid="stWidgetLabel"],
+        .main [data-testid="stWidgetLabel"] *,
+        .main .stTextInput label,
+        .main .stTextInput label p {{
+            color: {colors["text"]} !important;
+            -webkit-text-fill-color: {colors["text"]} !important;
+            opacity: 1 !important;
+        }}
+
+        
         /* --------------------------------
            METRİK KARTLARI
         -------------------------------- */
@@ -270,33 +293,53 @@ def apply_theme():
             box-shadow: 0 0 0 1px {accent} !important;
         }}
 
+        
         /* --------------------------------
-           ANA İÇERİK BUTONLARI
+        ANA İÇERİK BUTONLARI
         -------------------------------- */
 
-        .main .stButton button {{
-            border-radius: 10px;
-            min-height: 43px;
-            font-weight: 600;
-            transition: all 0.2s ease;
+        /* Birincil butonlar */
+        .main button[data-testid="stBaseButton-primary"] {{
+            background-color: #344F73 !important;
+            border: 1px solid #344F73 !important;
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            opacity: 1 !important;
         }}
 
-        .main .stButton button[kind="primary"] {{
-            background: #344F73;
-            border: 1px solid #344F73;
-            color: #FFFFFF;
+        /* Birincil butonların içindeki tüm metinler */
+        .main button[data-testid="stBaseButton-primary"] *,
+        .main button[data-testid="stBaseButton-primary"] p,
+        .main button[data-testid="stBaseButton-primary"] span {{
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            opacity: 1 !important;
         }}
 
-        .main .stButton button[kind="primary"]:hover {{
-            background: #42648F;
-            border-color: #42648F;
-            color: #FFFFFF;
+        /* İkincil butonlar */
+        .main button[data-testid="stBaseButton-secondary"] {{
+            background-color: {colors["surface"]} !important;
+            border: 1px solid {colors["border"]} !important;
+            color: {colors["text"]} !important;
+            -webkit-text-fill-color: {colors["text"]} !important;
         }}
 
-        .main .stButton button[kind="secondary"] {{
-            background: {colors["surface"]};
-            border: 1px solid {colors["border"]};
-            color: {colors["text"]};
+        /* İkincil butonların içindeki metinler */
+        .main button[data-testid="stBaseButton-secondary"] *,
+        .main button[data-testid="stBaseButton-secondary"] p,
+        .main button[data-testid="stBaseButton-secondary"] span {{
+            color: {colors["text"]} !important;
+            -webkit-text-fill-color: {colors["text"]} !important;
+        }}
+
+        /* Hover */
+        .main button[data-testid="stBaseButton-primary"]:hover {{
+            background-color: #42648F !important;
+            border-color: #42648F !important;
+        }}
+
+        .main button[data-testid="stBaseButton-secondary"]:hover {{
+            background-color: {colors["surface_alt"]} !important;
         }}
 
         /* --------------------------------
@@ -343,6 +386,19 @@ def apply_theme():
         ::-webkit-scrollbar-track {{
             background: transparent;
         }}
+
+
+        /* Form gönderme butonları */
+        .main [data-testid="stFormSubmitButton"] button {{
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+        }}
+
+        .main [data-testid="stFormSubmitButton"] button * {{
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+        }}
+
 
         </style>
         """,

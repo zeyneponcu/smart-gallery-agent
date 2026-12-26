@@ -9,6 +9,7 @@ from pathlib import Path
 from gallery_agent.database.connection import get_connection
 from gallery_agent.database import repository
 from gallery_agent.scanner.image_scanner import scan_directory
+from gallery_agent.analysis.image_analyzer import analyze_image
 
 
 def get_dashboard_stats():
@@ -20,22 +21,14 @@ def get_dashboard_stats():
         total_images = repository.get_image_count(connection)
         analyzed_images = repository.get_analyzed_image_count(connection)
 
+        # Veritabanındaki albümlerin toplam sayısı
+        total_albums = len(repository.get_all_albums(connection))
+
         return {
             "total_images": total_images,
-            "analyzed_images": analyzed_images
+            "analyzed_images": analyzed_images,
+            "total_albums": total_albums
         }
-
-    finally:
-        connection.close()
-
-
-def get_recent_images(limit=6):
-    """Son eklenen fotoğrafları veritabanından getirir."""
-
-    connection = get_connection()
-
-    try:
-        return repository.get_recent_images(connection, limit)
 
     finally:
         connection.close()
@@ -58,6 +51,98 @@ def select_gallery_folder():
 
     return folder_path
 
+def get_analysis_targets(only_unanalyzed=True):
+    """Analiz edilecek fotoğrafları veritabanından getirir."""
+
+    connection = get_connection()
+
+    try:
+        if only_unanalyzed:
+            return connection.execute(
+                """
+                SELECT images.*
+                FROM images
+                LEFT JOIN image_analysis
+                    ON images.id = image_analysis.image_id
+                WHERE image_analysis.image_id IS NULL
+                ORDER BY images.id
+                """
+            ).fetchall()
+
+        return repository.get_all_images(connection)
+
+    finally:
+        connection.close()
+
+
+def run_image_analysis(images):
+    """Seçilen fotoğrafları sırayla analiz eder."""
+
+    total = len(images)
+
+    if total == 0:
+        st.info("Analiz edilecek fotoğraf bulunamadı.")
+        return
+
+    progress_bar = st.progress(0)
+    status_text = st.empty()
+
+    success_count = 0
+    error_count = 0
+    errors = []
+
+    connection = get_connection()
+
+    try:
+        for index, image in enumerate(images, start=1):
+            image = dict(image)
+
+            status_text.write(
+                f"Analiz ediliyor ({index}/{total}): "
+                f"{image['file_name']}"
+            )
+
+            try:
+                analyze_image(
+                    connection=connection,
+                    image_id=image["id"],
+                    image_path=image["file_path"]
+                )
+
+                connection.commit()
+                success_count += 1
+
+            except Exception as error:
+                connection.rollback()
+                error_count += 1
+
+                errors.append({
+                    "file_name": image["file_name"],
+                    "error": str(error)
+                })
+
+            progress_bar.progress(index / total)
+
+    finally:
+        connection.close()
+
+    status_text.empty()
+
+    st.success(
+        f"Analiz işlemi tamamlandı. "
+        f"Başarılı: {success_count} | "
+        f"Başarısız: {error_count}"
+    )
+
+    if errors:
+        with st.expander("Analiz hatalarını görüntüle"):
+            for item in errors:
+                st.error(
+                    f"{item['file_name']}: {item['error']}"
+                )
+
+    st.rerun()
+
 
 def render_home():
 
@@ -77,20 +162,7 @@ def render_home():
         stats = None
         database_error = str(error)
 
-    # Sayfa üst etiketi
-    st.html("""
-        <div style="
-            margin-bottom:25px;
-            font-size:12px;
-            font-weight:650;
-            letter-spacing:1px;
-            color:var(--text-color);
-            opacity:0.65;
-        ">
-            GENEL BAKIŞ
-        </div>
-    """)
-
+   
     st.title("Hoş geldin!")
 
     st.markdown(
@@ -130,12 +202,11 @@ def render_home():
 
     with col3:
         st.metric(
-            "Albümler (yakında)",
-            "—"
+            "Albümler",
+            stats["total_albums"] if stats else "—"
         )
-
-    st.write("")
-    st.write("")
+        st.write("")
+        st.write("")
 
     # Galeri klasörü
     st.subheader("Galeri klasörün")
@@ -173,7 +244,7 @@ def render_home():
         with col2:
 
             st.html("""
-                <div style="padding-top:12px;">
+                <div style="padding-top:10px;">
 
                     <div style="
                         font-size:17px;
@@ -305,85 +376,56 @@ def render_home():
             st.success("Tarama sırasında herhangi bir dosya hatası oluşmadı.")
 
     st.write("")
-    st.write("")
-    
-    # Son fotoğraflar
-    st.subheader("Son eklenen fotoğraflar")
+
+    st.divider()
+    connection = get_connection()
 
     try:
-        recent_images = get_recent_images(limit=6)
+        total_images = repository.get_image_count(connection)
+        analyzed_images = repository.get_analyzed_image_count(connection)
+    
+    finally:
+        connection.close()
 
-    except sqlite3.Error as error:
-        recent_images = []
-        st.error(f"Son fotoğraflar alınamadı: {error}")
+    unanalyzed_images = total_images - analyzed_images
+    
+    analysis_scope = st.radio(
+        "Analiz kapsamı",
+        options=[
+            "Yalnızca analiz edilmemiş fotoğraflar",
+            "Tüm galeriyi yeniden analiz et"
+        ],
+        index=0
+    )
 
-    if recent_images:
+    only_unanalyzed = (
+        analysis_scope == "Yalnızca analiz edilmemiş fotoğraflar"
+    )
 
-        columns = st.columns(3)
+    target_count = (
+        unanalyzed_images if only_unanalyzed else total_images
+    )
 
-        for index, image in enumerate(recent_images):
+    st.info(
+        f"Bu işlemde {target_count} fotoğraf analiz edilecek."
+    )
 
-            with columns[index % 3]:
+    if not only_unanalyzed:
+        st.warning(
+            "Mevcut yapay zekâ analizleri yenilenecek. "
+            "Kullanıcı tarafından eklenen etiketler korunacaktır."
+        )
 
-                with st.container(border=True):
+    if st.button(
+        "Analizi başlat",
+        type="primary",
+        width="stretch",
+        disabled=target_count == 0
+    ):
+        images = get_analysis_targets(
+            only_unanalyzed=only_unanalyzed
+        )
 
-                    image_path = image["file_path"]
+        run_image_analysis(images)
 
-                    try:
-                        st.image(
-                            image_path,
-                            width='stretch'
-                        )
 
-                    except Exception:
-                        st.warning("Fotoğraf önizlemesi oluşturulamadı.")
-
-                    st.markdown(
-                        f"**{image['file_name']}**"
-                    )
-
-                    width = image["width"]
-                    height = image["height"]
-
-                    if width and height:
-                        st.caption(f"{width} × {height} px")
-                    else:
-                        st.caption("Çözünürlük bilgisi bulunmuyor.")
-
-    else:
-
-        with st.container(border=True):
-
-            st.html("""
-                <div style="
-                    text-align:center;
-                    padding:24px 10px;
-                    color:var(--text-color);
-                ">
-
-                    <div style="
-                        font-size:38px;
-                        margin-bottom:12px;
-                        opacity:0.65;
-                    ">
-                        ◇
-                    </div>
-
-                    <div style="
-                        font-size:15px;
-                        font-weight:650;
-                        margin-bottom:7px;
-                    ">
-                        Henüz fotoğraf bulunmuyor
-                    </div>
-
-                    <div style="
-                        font-size:13px;
-                        opacity:0.7;
-                    ">
-                        Galeri klasörünü bağladığında son eklenen
-                        fotoğrafların burada görüntülenecek.
-                    </div>
-
-                </div>
-            """)

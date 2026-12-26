@@ -1,0 +1,224 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 4px;
+            font-family: Arial, sans-serif;
+        }
+
+        .photo-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+        }
+
+        .photo-card {
+            position: relative;
+            border: 2px solid transparent;
+            border-radius: 10px;
+            overflow: hidden;
+            cursor: pointer;
+            background: var(--card-bg, #f0f0f0);
+            transition: border-color 0.15s;
+        }
+
+        .photo-card:hover {
+            border-color: #888;
+        }
+
+        .photo-card.selected {
+            border-color: #2684ff;
+            box-shadow: 0 0 0 2px #2684ff33;
+        }
+
+        .photo-card img {
+            display: block;
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            object-fit: cover;
+        }
+
+        .photo-name {
+            padding: 7px;
+            font-size: 12px;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+
+        .selection-mark {
+            display: none;
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: #2684ff;
+            color: white;
+            text-align: center;
+            line-height: 24px;
+            font-weight: bold;
+        }
+
+        .photo-card.selected .selection-mark {
+            display: block;
+        }
+
+        .empty-message {
+            padding: 24px;
+            text-align: center;
+            color: #888;
+        }
+
+        @media (max-width: 700px) {
+            .photo-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="photo-grid" class="photo-grid"></div>
+
+    <script>
+        const grid = document.getElementById("photo-grid");
+
+        let photos = [];
+        let multiSelectMode = false;
+        let selectedIds = [];
+
+        function sendValue(value) {
+            window.parent.postMessage(
+                {
+                    isStreamlitMessage: true,
+                    type: "streamlit:setComponentValue",
+                    value: value,
+                    dataType: "json"
+                },
+                "*"
+            );
+        }
+
+        function setFrameHeight() {
+            window.parent.postMessage(
+                {
+                    isStreamlitMessage: true,
+                    type: "streamlit:setFrameHeight",
+                    height: document.body.scrollHeight
+                },
+                "*"
+            );
+        }
+
+        function toggleSelection(id) {
+            if (selectedIds.includes(id)) {
+                selectedIds = selectedIds.filter(
+                    item => item !== id
+                );
+            } else {
+                selectedIds.push(id);
+            }
+
+            renderGrid();
+
+            sendValue({
+                action: "selection_changed",
+                selected_ids: selectedIds
+            });
+        }
+
+        function handlePhotoClick(photo) {
+            if (multiSelectMode) {
+                toggleSelection(photo.id);
+            } else {
+                sendValue({
+                    action: "open_details",
+                    image_id: photo.id
+                });
+            }
+        }
+
+        function renderGrid() {
+            grid.innerHTML = "";
+
+            if (!photos.length) {
+                grid.innerHTML =
+                    '<div class="empty-message">Gösterilecek fotoğraf bulunamadı.</div>';
+
+                setFrameHeight();
+                return;
+            }
+
+            photos.forEach(photo => {
+                const card = document.createElement("div");
+
+                card.className = "photo-card";
+
+                if (selectedIds.includes(photo.id)) {
+                    card.classList.add("selected");
+                }
+
+                const img = document.createElement("img");
+                img.src = photo.url;
+                img.alt = photo.name || "Fotoğraf";
+
+                const name = document.createElement("div");
+                name.className = "photo-name";
+                name.textContent = photo.name || "İsimsiz fotoğraf";
+
+                const mark = document.createElement("div");
+                mark.className = "selection-mark";
+                mark.textContent = "✓";
+
+                card.append(img, name, mark);
+
+                card.addEventListener("click", () => {
+                    handlePhotoClick(photo);
+                });
+
+                grid.appendChild(card);
+            });
+
+            setFrameHeight();
+        }
+
+        function handleRender(event) {
+            if (
+                event.data &&
+                event.data.type === "streamlit:render"
+            ) {
+                const args = event.data.args || {};
+
+                photos = args.photos || [];
+                multiSelectMode = Boolean(args.multi_select_mode);
+                selectedIds = args.selected_ids || [];
+
+                renderGrid();
+            }
+        }
+
+        window.addEventListener("message", handleRender);
+
+        // Bileşenin hazır olduğunu Streamlit'e bildir.
+        window.parent.postMessage(
+            {
+                isStreamlitMessage: true,
+                type: "streamlit:componentReady",
+                apiVersion: 1
+            },
+            "*"
+        );
+    </script>
+</body>
+</html>

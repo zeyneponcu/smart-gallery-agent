@@ -2,7 +2,7 @@
 import sqlite3
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 DEFAULT_CATEGORIES = [
     ("people", "İnsanlar"),
@@ -37,6 +37,40 @@ def _create_categories(connection: sqlite3.Connection):
         """,
         DEFAULT_CATEGORIES
     )
+
+
+def _create_albums(connection: sqlite3.Connection):
+    """Albüm ve fotoğraf-albüm ilişki tablolarını oluşturur."""
+
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS albums (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS album_images (
+            album_id INTEGER NOT NULL,
+            image_id INTEGER NOT NULL,
+
+            PRIMARY KEY (album_id, image_id),
+
+            FOREIGN KEY (album_id)
+                REFERENCES albums(id)
+                ON DELETE CASCADE,
+
+            FOREIGN KEY (image_id)
+                REFERENCES images(id)
+                ON DELETE CASCADE
+        )
+    """)
+
+    connection.execute("""
+        CREATE INDEX IF NOT EXISTS idx_album_images_image_id
+        ON album_images(image_id)
+    """)
 
 
 def _create_fresh_database(connection: sqlite3.Connection):
@@ -125,6 +159,7 @@ def _create_fresh_database(connection: sqlite3.Connection):
     """)
 
     _create_indexes(connection)
+    _create_albums(connection)
 
 
 def _migrate_v1_to_v2(connection: sqlite3.Connection):
@@ -133,7 +168,7 @@ def _migrate_v1_to_v2(connection: sqlite3.Connection):
     # Önce sabit kategori tablosunu oluştur.
     _create_categories(connection)
 
-    # Eski analiz tablosunu yeni yapısıyla oluştur.
+
     connection.execute("""
         CREATE TABLE image_analysis_new (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -160,8 +195,7 @@ def _migrate_v1_to_v2(connection: sqlite3.Connection):
         "SELECT id FROM categories WHERE code = 'other'"
     ).fetchone()
 
-    # Eski analizleri koru. Önceden kategori bilgisi bulunmadığından
-    # başlangıçta 'other' kategorisine bağla.
+
     connection.execute("""
         INSERT INTO image_analysis_new (
             id,
@@ -190,7 +224,7 @@ def _migrate_v1_to_v2(connection: sqlite3.Connection):
         "ALTER TABLE image_analysis_new RENAME TO image_analysis"
     )
 
-    # Etiket ilişki tablosunu kaynak bilgisiyle yeniden oluştur.
+
     connection.execute("""
         CREATE TABLE image_tags_new (
             image_id INTEGER NOT NULL,
@@ -210,8 +244,7 @@ def _migrate_v1_to_v2(connection: sqlite3.Connection):
         )
     """)
 
-    # Eski etiket ilişkilerini koru.
-    # Kaynak bilgisi bulunmadığı için 'ai' kabul et.
+
     connection.execute("""
         INSERT INTO image_tags_new (image_id, tag_id, source)
         SELECT image_id, tag_id, 'ai'
@@ -224,6 +257,12 @@ def _migrate_v1_to_v2(connection: sqlite3.Connection):
     )
 
     _create_indexes(connection)
+
+
+def _migrate_v2_to_v3(connection: sqlite3.Connection):
+    """Mevcut v2 veritabanına albüm yapısını ekler."""
+
+    _create_albums(connection)
 
 
 def _create_indexes(connection: sqlite3.Connection):
@@ -259,9 +298,10 @@ def create_tables(connection: sqlite3.Connection):
     """
     Veritabanını oluşturur veya mevcut veritabanını günceller.
 
-    v0: Yeni veritabanı oluşturur.
-    v1: Migration ile v2'ye yükseltir.
-    v2: Mevcut şemayı kullanır.
+    v0: En güncel veritabanı şemasını oluşturur.
+    v1: Önce v2'ye, ardından v3'e yükseltir.
+    v2: Albüm tablolarını ekleyerek v3'e yükseltir.
+    v3: Mevcut şemayı kullanır.
     """
 
     current_version = connection.execute(
@@ -282,13 +322,18 @@ def create_tables(connection: sqlite3.Connection):
 
         if current_version == 0:
             _create_fresh_database(connection)
+            connection.execute("PRAGMA user_version = 3")
 
         elif current_version == 1:
             _migrate_v1_to_v2(connection)
+            connection.execute("PRAGMA user_version = 2")
 
-        connection.execute(
-            f"PRAGMA user_version = {SCHEMA_VERSION}"
-        )
+            _migrate_v2_to_v3(connection)
+            connection.execute("PRAGMA user_version = 3")
+
+        elif current_version == 2:
+            _migrate_v2_to_v3(connection)
+            connection.execute("PRAGMA user_version = 3")
 
         connection.commit()
 
